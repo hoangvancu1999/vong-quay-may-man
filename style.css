@@ -337,6 +337,59 @@ body {
   animation: popIn 0.35s cubic-bezier(0.22, 1.25, 0.36, 1);
 }
 
+.win-card.special-win {
+  background: radial-gradient(circle at top, #fef08a 0%, #fff7ed 45%, #ffe4e6 100%);
+  border: 5px solid #ef4444;
+  box-shadow: 0 0 0 8px rgba(250, 204, 21, 0.45), 0 25px 70px rgba(225, 29, 72, 0.55);
+  animation: specialPop 0.55s cubic-bezier(0.22, 1.35, 0.36, 1), specialPulse 1.4s infinite ease-in-out 0.55s;
+}
+
+.win-card.special-win .win-badge {
+  background: linear-gradient(90deg, #dc2626, #f59e0b, #dc2626);
+  font-size: 1.05rem;
+  box-shadow: 0 6px 18px rgba(220, 38, 38, 0.35);
+}
+
+.win-card.special-win .win-icon {
+  font-size: 5rem;
+  animation: bearBounce 0.7s infinite alternate ease-in-out;
+}
+
+@keyframes specialPop {
+  0% {
+    transform: scale(0.45) rotate(-4deg);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(1.08) rotate(2deg);
+    opacity: 1;
+  }
+  80% {
+    transform: scale(0.97) rotate(-1deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes specialPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 8px rgba(250, 204, 21, 0.45), 0 25px 70px rgba(225, 29, 72, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 14px rgba(250, 204, 21, 0.75), 0 28px 85px rgba(225, 29, 72, 0.75);
+  }
+}
+
+@keyframes bearBounce {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    transform: translateY(-10px) scale(1.12);
+  }
+}
+
 @keyframes popIn {
   0% {
     transform: scale(0.72);
@@ -805,6 +858,74 @@ body {
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--muted);
+}
+
+.bear-slots-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.2rem;
+}
+
+.bear-slot-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.bear-time-input {
+  height: 28px;
+  padding: 0 0.4rem;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.slot-status-btn {
+  flex: 1;
+  height: 28px;
+  padding: 0 0.5rem;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.slot-status-btn.awarded {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #166534;
+}
+
+.slot-del-btn {
+  width: 26px;
+  height: 28px;
+  border-radius: 7px;
+  border: none;
+  background: #fee2e2;
+  color: var(--danger);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.add-slot-btn {
+  margin-top: 0.25rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 8px;
+  border: 1px dashed #94a3b8;
+  background: #f8fafc;
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.add-slot-btn:hover {
+  background: #e2e8f0;
 }
 
 /* History Section */

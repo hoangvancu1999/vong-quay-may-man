@@ -60,15 +60,25 @@
     keo: 55
   };
 
+  function buildDefaultBearSlots(sessionKey) {
+    if (sessionKey === "morning") {
+      return [
+        { id: "slot-1", time: "09:00", awarded: false },
+        { id: "slot-2", time: "11:00", awarded: false }
+      ];
+    }
+    return [
+      { id: "slot-1", time: "14:00", awarded: false },
+      { id: "slot-2", time: "16:00", awarded: false }
+    ];
+  }
+
   function buildDefaultSession(sessionKey) {
     const qtyMap = DEFAULT_QUANTITIES[sessionKey];
     return {
       candyUnlimited: true,
       bearScheduleEnabled: sessionKey === "morning",
-      bearSlots: {
-        "09:00": false,
-        "11:00": false
-      },
+      bearSlotsList: buildDefaultBearSlots(sessionKey),
       spinBag: [],
       spinBagSignature: "",
       items: PRIZE_META.map((meta) => ({
@@ -130,8 +140,11 @@
   const emptyNotice = document.getElementById("emptyNotice");
 
   const winModal = document.getElementById("winModal");
+  const winCard = document.getElementById("winCard");
+  const winBadge = document.getElementById("winBadge");
   const winPrizeIcon = document.getElementById("winPrizeIcon");
   const winPrizeName = document.getElementById("winPrizeName");
+  const winPrizeNote = document.getElementById("winPrizeNote");
   const closeWinBtn = document.getElementById("closeWinBtn");
 
   const openSettingsBtn = document.getElementById("openSettingsBtn");
@@ -214,6 +227,60 @@
     });
   }
 
+  function playSpecialFanfare() {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Celebratory brass-like ascending jackpot chord
+    const fanfare = [
+      { freq: 523.25, t: 0, dur: 0.22 },
+      { freq: 659.25, t: 0.08, dur: 0.22 },
+      { freq: 783.99, t: 0.16, dur: 0.22 },
+      { freq: 1046.5, t: 0.26, dur: 0.55 },
+      { freq: 1318.5, t: 0.36, dur: 0.65 },
+      { freq: 1567.98, t: 0.48, dur: 0.75 }
+    ];
+    fanfare.forEach((n) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(n.freq, now + n.t);
+      gain.gain.setValueAtTime(0.001, now + n.t);
+      gain.gain.linearRampToValueAtTime(0.24, now + n.t + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + n.t + n.dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + n.t);
+      osc.stop(now + n.t + n.dur + 0.03);
+    });
+
+    // Firework boom + crackle bursts using noise buffer
+    [0.05, 0.35, 0.65].forEach((offset) => {
+      const bufferSize = Math.floor(ctx.sampleRate * 0.25);
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.06));
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(750, now + offset);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.28, now + offset);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.24);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(now + offset);
+    });
+  }
+
   // Confetti System
   let confettiParticles = [];
   let confettiAnimId = null;
@@ -267,6 +334,64 @@
     confettiAnimId = requestAnimationFrame(step);
   }
 
+  function launchSpecialExplosion() {
+    resizeConfettiCanvas();
+    const colors = ["#fde047", "#ef4444", "#f97316", "#ec4899", "#38bdf8", "#a855f7", "#ffffff"];
+    const w = confettiCanvas.width;
+    const h = confettiCanvas.height;
+
+    const addBurst = (ox, oy, count) => {
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 4 + Math.random() * 12;
+        confettiParticles.push({
+          x: ox,
+          y: oy,
+          w: 8 + Math.random() * 9,
+          h: 6 + Math.random() * 8,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 3,
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.35,
+          color: colors[Math.floor(Math.random() * colors.length)]
+        });
+      }
+    };
+
+    confettiParticles = [];
+    addBurst(w * 0.5, h * 0.45, 130);
+    setTimeout(() => addBurst(w * 0.22, h * 0.35, 95), 220);
+    setTimeout(() => addBurst(w * 0.78, h * 0.35, 95), 420);
+
+    if (confettiAnimId) cancelAnimationFrame(confettiAnimId);
+    const step = () => {
+      confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+      confettiParticles.forEach((p) => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.14;
+        p.vx *= 0.985;
+        p.rot += p.vRot;
+
+        confettiCtx.save();
+        confettiCtx.translate(p.x, p.y);
+        confettiCtx.rotate(p.rot);
+        confettiCtx.fillStyle = p.color;
+        confettiCtx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        confettiCtx.restore();
+      });
+
+      confettiParticles = confettiParticles.filter((p) => p.y < confettiCanvas.height + 40);
+      if (confettiParticles.length > 0) {
+        confettiAnimId = requestAnimationFrame(step);
+      } else {
+        confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+        confettiAnimId = null;
+      }
+    };
+    confettiAnimId = requestAnimationFrame(step);
+  }
+
   // Helpers
   function getActiveSession() {
     return state.sessions[state.activeSession];
@@ -294,21 +419,39 @@
     return ((angle % twoPi) + twoPi) % twoPi;
   }
 
+  function ensureBearSlotsList(session, sessionKey = state.activeSession) {
+    if (Array.isArray(session.bearSlotsList)) {
+      return session.bearSlotsList;
+    }
+    if (session.bearSlots && typeof session.bearSlots === "object") {
+      session.bearSlotsList = Object.entries(session.bearSlots).map(([time, awarded], idx) => ({
+        id: `slot-${idx + 1}`,
+        time,
+        awarded: Boolean(awarded)
+      }));
+    } else {
+      session.bearSlotsList = buildDefaultBearSlots(sessionKey);
+    }
+    return session.bearSlotsList;
+  }
+
+  function parseTimeMinutes(timeStr) {
+    const [hh, mm] = String(timeStr || "00:00").split(":").map((n) => parseInt(n, 10));
+    if (Number.isNaN(hh) || Number.isNaN(mm)) return 9999;
+    return hh * 60 + mm;
+  }
+
   function getPendingBearSlot(sessionKey, session, now = new Date()) {
-    if (sessionKey !== "morning" || !session.bearScheduleEnabled) return null;
+    if (!session.bearScheduleEnabled) return null;
     const bearItem = session.items.find((it) => it.id === "gau-bong");
     if (!bearItem || bearItem.qty <= 0) return null;
 
     const mins = now.getHours() * 60 + now.getMinutes();
-    const slots = session.bearSlots || { "09:00": false, "11:00": false };
+    const list = ensureBearSlotsList(session, sessionKey);
+    const sorted = [...list].sort((a, b) => parseTimeMinutes(a.time) - parseTimeMinutes(b.time));
 
-    if (!slots["09:00"] && mins >= 9 * 60) {
-      return "09:00";
-    }
-    if (!slots["11:00"] && mins >= 11 * 60) {
-      return "11:00";
-    }
-    return null;
+    const match = sorted.find((slot) => !slot.awarded && mins >= parseTimeMinutes(slot.time));
+    return match ? match.id : null;
   }
 
   function gcd(a, b) {
@@ -390,7 +533,7 @@
     }
 
     let pool = eligibleItems;
-    if (sessionKey === "morning" && session.bearScheduleEnabled) {
+    if (session.bearScheduleEnabled) {
       const nonBear = eligibleItems.filter((it) => it.id !== "gau-bong");
       if (nonBear.length > 0) {
         pool = nonBear;
@@ -743,10 +886,8 @@
         card.appendChild(candyRow);
       }
 
-      if (item.id === "gau-bong" && isMorning) {
-        if (!session.bearSlots) {
-          session.bearSlots = { "09:00": false, "11:00": false };
-        }
+      if (item.id === "gau-bong") {
+        const slotsList = ensureBearSlotsList(session, state.activeSession);
         const bearRow = document.createElement("div");
         bearRow.className = "candy-extra bear-extra";
 
@@ -754,7 +895,7 @@
         bearTop.className = "bear-schedule-top";
 
         const bearText = document.createElement("span");
-        bearText.textContent = "Hẹn giờ trúng (9h & 11h):";
+        bearText.textContent = "Hẹn giờ quà đặc biệt:";
 
         const switchLabel = document.createElement("label");
         switchLabel.className = "switch";
@@ -774,14 +915,71 @@
 
         switchLabel.append(checkbox, slider, statusText);
         bearTop.append(bearText, switchLabel);
+        bearRow.appendChild(bearTop);
 
-        const slotInfo = document.createElement("div");
-        slotInfo.className = "bear-slots-status";
-        const s9 = session.bearSlots["09:00"] ? "Đã trúng" : "Chờ 09:00";
-        const s11 = session.bearSlots["11:00"] ? "Đã trúng" : "Chờ 11:00";
-        slotInfo.textContent = `09:00: ${s9} • 11:00: ${s11}`;
+        if (session.bearScheduleEnabled) {
+          const slotsWrap = document.createElement("div");
+          slotsWrap.className = "bear-slots-editor";
 
-        bearRow.append(bearTop, slotInfo);
+          slotsList.forEach((slot) => {
+            const slotRow = document.createElement("div");
+            slotRow.className = "bear-slot-row";
+
+            const timeInput = document.createElement("input");
+            timeInput.type = "time";
+            timeInput.className = "bear-time-input";
+            timeInput.value = slot.time;
+            timeInput.addEventListener("change", () => {
+              if (timeInput.value) {
+                slot.time = timeInput.value;
+                saveState();
+                refreshAllUI();
+              }
+            });
+
+            const stateBadge = document.createElement("button");
+            stateBadge.type = "button";
+            stateBadge.className = `slot-status-btn ${slot.awarded ? "awarded" : ""}`;
+            stateBadge.textContent = slot.awarded ? "Đã trúng (Reset)" : "Chờ đến giờ";
+            stateBadge.title = "Bấm để chuyển trạng thái chờ / đã trúng";
+            stateBadge.addEventListener("click", () => {
+              slot.awarded = !slot.awarded;
+              saveState();
+              refreshAllUI();
+            });
+
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "slot-del-btn";
+            delBtn.textContent = "✕";
+            delBtn.title = "Xóa mốc giờ này";
+            delBtn.addEventListener("click", () => {
+              session.bearSlotsList = slotsList.filter((s) => s.id !== slot.id);
+              saveState();
+              refreshAllUI();
+            });
+
+            slotRow.append(timeInput, stateBadge, delBtn);
+            slotsWrap.appendChild(slotRow);
+          });
+
+          const addSlotBtn = document.createElement("button");
+          addSlotBtn.type = "button";
+          addSlotBtn.className = "add-slot-btn";
+          addSlotBtn.textContent = "+ Thêm mốc giờ";
+          addSlotBtn.addEventListener("click", () => {
+            slotsList.push({
+              id: `slot-${Date.now()}`,
+              time: isMorning ? "10:00" : "15:00",
+              awarded: false
+            });
+            saveState();
+            refreshAllUI();
+          });
+
+          bearRow.append(slotsWrap, addSlotBtn);
+        }
+
         card.appendChild(bearRow);
       }
 
@@ -969,8 +1167,12 @@
       target.qty = Math.max(0, target.qty - 1);
     }
 
-    if (bearSlot && session.bearSlots) {
-      session.bearSlots[bearSlot] = true;
+    if (bearSlot) {
+      const slotsList = ensureBearSlotsList(session, sessionKey);
+      const matched = slotsList.find((s) => s.id === bearSlot);
+      if (matched) {
+        matched.awarded = true;
+      }
     }
 
     const historyEntry = {
@@ -995,11 +1197,26 @@
     saveState();
     refreshAllUI();
 
+    const isSpecialBear = winner.id === "gau-bong";
+    winCard.classList.toggle("special-win", isSpecialBear);
+    winBadge.textContent = isSpecialBear
+      ? "💥 NỔ HŨ! QUÀ ĐẶC BIỆT 💥"
+      : "🎉 CHÚC MỪNG BẠN ĐÃ TRÚNG 🎉";
+    winPrizeNote.textContent = isSpecialBear
+      ? "Chúc mừng bạn đã trúng phần quà đặc biệt GẤU BÔNG!"
+      : "Hãy nhận phần quà của bạn từ Ban Tổ Chức nhé!";
+
     winPrizeIcon.textContent = winner.icon;
     winPrizeName.textContent = winner.name;
     winModal.classList.remove("hidden");
-    playWinFanfare();
-    launchConfetti();
+
+    if (isSpecialBear) {
+      playSpecialFanfare();
+      launchSpecialExplosion();
+    } else {
+      playWinFanfare();
+      launchConfetti();
+    }
   }
 
   function undoLastSpin() {
@@ -1011,8 +1228,12 @@
     if (item && !wasUnlimited) {
       item.qty += 1;
     }
-    if (bearSlot && targetSession?.bearSlots) {
-      targetSession.bearSlots[bearSlot] = false;
+    if (bearSlot && targetSession) {
+      const slotsList = ensureBearSlotsList(targetSession, sessionKey);
+      const matched = slotsList.find((s) => s.id === bearSlot);
+      if (matched) {
+        matched.awarded = false;
+      }
     }
     if (poppedCategory && Array.isArray(targetSession?.spinBag)) {
       targetSession.spinBag.push(poppedCategory);
