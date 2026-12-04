@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "vong_quay_may_man_state_v1";
+  const STORAGE_KEY = "vong_quay_may_man_state_v2";
 
   const PRIZE_META = [
     { id: "moc-khoa", name: "Móc khoá", icon: "🔑", color: "#ef4444" },
@@ -29,7 +29,7 @@
       "gau-bong": 2,
       "sen-da": 30,
       tui: 9,
-      keo: 50
+      keo: 150
     },
     afternoon: {
       "moc-khoa": 7,
@@ -42,14 +42,19 @@
       "gau-bong": 2,
       "sen-da": 30,
       tui: 8,
-      keo: 50
+      keo: 150
     }
   };
 
   function buildDefaultSession(sessionKey) {
     const qtyMap = DEFAULT_QUANTITIES[sessionKey];
     return {
-      candyUnlimited: false,
+      candyUnlimited: true,
+      bearScheduleEnabled: sessionKey === "morning",
+      bearSlots: {
+        "09:00": false,
+        "11:00": false
+      },
       items: PRIZE_META.map((meta) => ({
         ...meta,
         qty: qtyMap[meta.id]
@@ -266,6 +271,46 @@
   function normalizeAngle(angle) {
     const twoPi = Math.PI * 2;
     return ((angle % twoPi) + twoPi) % twoPi;
+  }
+
+  function getPendingBearSlot(sessionKey, session, now = new Date()) {
+    if (sessionKey !== "morning" || !session.bearScheduleEnabled) return null;
+    const bearItem = session.items.find((it) => it.id === "gau-bong");
+    if (!bearItem || bearItem.qty <= 0) return null;
+
+    const mins = now.getHours() * 60 + now.getMinutes();
+    const slots = session.bearSlots || { "09:00": false, "11:00": false };
+
+    if (!slots["09:00"] && mins >= 9 * 60) {
+      return "09:00";
+    }
+    if (!slots["11:00"] && mins >= 11 * 60) {
+      return "11:00";
+    }
+    return null;
+  }
+
+  function pickWinnerForSpin(sessionKey, session, eligibleItems) {
+    const bearSlot = getPendingBearSlot(sessionKey, session);
+    if (bearSlot) {
+      const bearItem = session.items.find((it) => it.id === "gau-bong");
+      if (bearItem) {
+        return { winner: bearItem, bearSlot };
+      }
+    }
+
+    let pool = eligibleItems;
+    if (sessionKey === "morning" && session.bearScheduleEnabled) {
+      const nonBear = eligibleItems.filter((it) => it.id !== "gau-bong");
+      if (nonBear.length > 0) {
+        pool = nonBear;
+      }
+    }
+
+    return {
+      winner: pickWeightedWinner(pool, session),
+      bearSlot: null
+    };
   }
 
   function pickWeightedWinner(eligibleItems, session) {
@@ -501,6 +546,48 @@
         card.appendChild(candyRow);
       }
 
+      if (item.id === "gau-bong" && isMorning) {
+        if (!session.bearSlots) {
+          session.bearSlots = { "09:00": false, "11:00": false };
+        }
+        const bearRow = document.createElement("div");
+        bearRow.className = "candy-extra bear-extra";
+
+        const bearTop = document.createElement("div");
+        bearTop.className = "bear-schedule-top";
+
+        const bearText = document.createElement("span");
+        bearText.textContent = "Hẹn giờ trúng (9h & 11h):";
+
+        const switchLabel = document.createElement("label");
+        switchLabel.className = "switch";
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = Boolean(session.bearScheduleEnabled);
+        checkbox.addEventListener("change", () => {
+          session.bearScheduleEnabled = checkbox.checked;
+          saveState();
+          refreshAllUI();
+        });
+        const slider = document.createElement("span");
+        slider.className = "slider";
+        const statusText = document.createElement("span");
+        statusText.className = "switch-label";
+        statusText.textContent = session.bearScheduleEnabled ? "Bật" : "Tắt";
+
+        switchLabel.append(checkbox, slider, statusText);
+        bearTop.append(bearText, switchLabel);
+
+        const slotInfo = document.createElement("div");
+        slotInfo.className = "bear-slots-status";
+        const s9 = session.bearSlots["09:00"] ? "Đã trúng" : "Chờ 09:00";
+        const s11 = session.bearSlots["11:00"] ? "Đã trúng" : "Chờ 11:00";
+        slotInfo.textContent = `09:00: ${s9} • 11:00: ${s11}`;
+
+        bearRow.append(bearTop, slotInfo);
+        card.appendChild(bearRow);
+      }
+
       inventoryList.appendChild(card);
     });
   }
@@ -560,7 +647,7 @@
     isSpinning = true;
     updateMainHeaderAndControls();
 
-    const winner = pickWeightedWinner(eligible, session);
+    const { winner, bearSlot } = pickWinnerForSpin(state.activeSession, session, eligible);
     const visibleItems = getVisibleItems();
     const winnerIndex = visibleItems.findIndex((it) => it.id === winner.id);
     const sliceAngle = (Math.PI * 2) / visibleItems.length;
@@ -605,7 +692,7 @@
         requestAnimationFrame(animate);
       } else {
         currentRotation = targetRotation;
-        finishSpin(winner);
+        finishSpin(winner, bearSlot);
       }
     };
 
@@ -624,7 +711,7 @@
     });
   }
 
-  function finishSpin(winner) {
+  function finishSpin(winner, bearSlot = null) {
     const sessionKey = state.activeSession;
     const session = state.sessions[sessionKey];
     const target = session.items.find((it) => it.id === winner.id);
@@ -632,6 +719,10 @@
 
     if (target && !wasUnlimited) {
       target.qty = Math.max(0, target.qty - 1);
+    }
+
+    if (bearSlot && session.bearSlots) {
+      session.bearSlots[bearSlot] = true;
     }
 
     const historyEntry = {
@@ -647,6 +738,7 @@
       session: sessionKey,
       itemId: winner.id,
       wasUnlimited,
+      bearSlot,
       historyId: historyEntry.id
     };
 
@@ -663,12 +755,15 @@
 
   function undoLastSpin() {
     if (!state.lastSpin || isSpinning) return;
-    const { session: sessionKey, itemId, wasUnlimited, historyId } = state.lastSpin;
+    const { session: sessionKey, itemId, wasUnlimited, bearSlot, historyId } = state.lastSpin;
     const targetSession = state.sessions[sessionKey];
     const item = targetSession?.items.find((it) => it.id === itemId);
 
     if (item && !wasUnlimited) {
       item.qty += 1;
+    }
+    if (bearSlot && targetSession?.bearSlots) {
+      targetSession.bearSlots[bearSlot] = false;
     }
 
     state.history = state.history.filter((entry) => entry.id !== historyId);
