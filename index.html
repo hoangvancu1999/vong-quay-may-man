@@ -138,8 +138,13 @@
 
         <!-- Inventory Summary -->
         <div class="inventory-summary">
-          <span>Tổng quà còn lại (<strong id="summarySessionName">Ca Sáng</strong>):</span>
-          <strong id="totalRemainingCount">0</strong>
+          <div class="summary-left">
+            <span>Tổng quà còn lại (<strong id="summarySessionName">Ca Sáng</strong>): <strong id="totalRemainingCount">0</strong></span>
+            <span class="rate-total-badge" id="totalRateBadge">Tổng tỉ lệ: <strong>100%</strong></span>
+          </div>
+          <button id="rebalanceRatesBtn" class="action-btn secondary" type="button" title="Tự động chia lại % tỷ lệ thuận theo số lượng hiện tại">
+            ⚖️ Chia % theo số lượng
+          </button>
         </div>
 
         <!-- Inventory List -->

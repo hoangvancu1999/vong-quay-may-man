@@ -608,14 +608,39 @@ body {
 
 .inventory-summary {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 0.65rem;
   padding: 0.65rem 1rem;
   border-radius: 10px;
   background: #eff6ff;
   border: 1px solid #bfdbfe;
   color: #1e40af;
   font-size: 0.95rem;
+}
+
+.summary-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.rate-total-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #166534;
+  font-size: 0.85rem;
+}
+
+.rate-total-badge.warn {
+  background: #fef3c7;
+  color: #92400e;
 }
 
 .inventory-list {
@@ -698,6 +723,48 @@ body {
   padding-top: 0.45rem;
   border-top: 1px dashed var(--border);
   font-size: 0.85rem;
+}
+
+.rate-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.4rem;
+  border-top: 1px dashed var(--border);
+  font-size: 0.85rem;
+}
+
+.rate-label-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.rate-effective {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.rate-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.rate-input {
+  width: 64px;
+  height: 28px;
+  text-align: center;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.pct-unit {
+  font-weight: 700;
+  color: var(--muted);
 }
 
 .bear-extra {

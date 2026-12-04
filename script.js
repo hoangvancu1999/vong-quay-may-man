@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "vong_quay_may_man_state_v2";
+  const STORAGE_KEY = "vong_quay_may_man_state_v3";
 
   const PRIZE_META = [
     { id: "moc-khoa", name: "Móc khoá", icon: "🔑", color: "#ef4444" },
@@ -46,6 +46,20 @@
     }
   };
 
+  const DEFAULT_RATES = {
+    "moc-khoa": 3,
+    tep: 6.5,
+    gom: 1,
+    "but-muc": 6.5,
+    "but-chi": 4.5,
+    thuoc: 3.5,
+    "hop-mau": 2.5,
+    "gau-bong": 0.5,
+    "sen-da": 13,
+    tui: 4,
+    keo: 55
+  };
+
   function buildDefaultSession(sessionKey) {
     const qtyMap = DEFAULT_QUANTITIES[sessionKey];
     return {
@@ -57,7 +71,8 @@
       },
       items: PRIZE_META.map((meta) => ({
         ...meta,
-        qty: qtyMap[meta.id]
+        qty: qtyMap[meta.id],
+        rate: DEFAULT_RATES[meta.id]
       }))
     };
   }
@@ -128,6 +143,8 @@
   const hideOutOfStockLabel = document.getElementById("hideOutOfStockLabel");
   const summarySessionName = document.getElementById("summarySessionName");
   const totalRemainingCount = document.getElementById("totalRemainingCount");
+  const totalRateBadge = document.getElementById("totalRateBadge");
+  const rebalanceRatesBtn = document.getElementById("rebalanceRatesBtn");
   const inventoryList = document.getElementById("inventoryList");
   const historyCount = document.getElementById("historyCount");
   const historyTableBody = document.getElementById("historyTableBody");
@@ -313,11 +330,26 @@
     };
   }
 
+  function getItemWeight(item) {
+    const rate = Number(item.rate);
+    if (!Number.isNaN(rate) && rate >= 0) {
+      return rate;
+    }
+    return Math.max(0, Number(item.qty) || 0);
+  }
+
   function pickWeightedWinner(eligibleItems, session) {
-    const weights = eligibleItems.map((item) =>
-      item.isCandy && session.candyUnlimited ? Math.max(1, item.qty) : item.qty
-    );
-    const totalWeight = weights.reduce((sum, w) => sum + w, 0);
+    let weights = eligibleItems.map((item) => getItemWeight(item));
+    let totalWeight = weights.reduce((sum, w) => sum + w, 0);
+
+    // Fallback to remaining quantity if all configured rates are 0
+    if (totalWeight <= 0) {
+      weights = eligibleItems.map((item) =>
+        item.isCandy && session.candyUnlimited ? Math.max(1, item.qty) : Math.max(1, item.qty)
+      );
+      totalWeight = weights.reduce((sum, w) => sum + w, 0);
+    }
+
     let r = Math.random() * totalWeight;
     for (let i = 0; i < eligibleItems.length; i++) {
       r -= weights[i];
@@ -462,14 +494,23 @@
 
     let totalQty = 0;
     let hasUnlimited = false;
+    let totalRate = 0;
     session.items.forEach((item) => {
       if (item.isCandy && session.candyUnlimited) {
         hasUnlimited = true;
       } else {
         totalQty += item.qty;
       }
+      totalRate += getItemWeight(item);
     });
     totalRemainingCount.textContent = hasUnlimited ? `${totalQty} + Kẹo ∞` : `${totalQty}`;
+
+    const roundedTotalRate = Math.round(totalRate * 10) / 10;
+    totalRateBadge.innerHTML = `Tổng tỉ lệ: <strong>${roundedTotalRate}%</strong>`;
+    totalRateBadge.classList.toggle("warn", Math.abs(roundedTotalRate - 100) > 0.2);
+
+    const eligibleItems = getEligibleItems();
+    const eligibleWeightSum = eligibleItems.reduce((sum, it) => sum + getItemWeight(it), 0);
 
     inventoryList.innerHTML = "";
     session.items.forEach((item) => {
@@ -517,6 +558,48 @@
       controls.append(minusBtn, qtyInput, plusBtn);
       top.append(nameWrap, controls);
       card.appendChild(top);
+
+      const rateRow = document.createElement("div");
+      rateRow.className = "rate-row";
+
+      const rateLabelWrap = document.createElement("div");
+      rateLabelWrap.className = "rate-label-wrap";
+      const rateTitle = document.createElement("span");
+      rateTitle.textContent = "Tỉ lệ (%):";
+
+      const effectiveShare = document.createElement("span");
+      effectiveShare.className = "rate-effective";
+      if (!isItemAvailable(item, session)) {
+        effectiveShare.textContent = "(Hết quà: 0%)";
+      } else if (eligibleWeightSum > 0) {
+        const pct = ((getItemWeight(item) / eligibleWeightSum) * 100).toFixed(1);
+        effectiveShare.textContent = `(Thực tế: ${pct}%)`;
+      } else {
+        const pct = (100 / Math.max(1, eligibleItems.length)).toFixed(1);
+        effectiveShare.textContent = `(Thực tế: ${pct}%)`;
+      }
+      rateLabelWrap.append(rateTitle, effectiveShare);
+
+      const rateInputWrap = document.createElement("div");
+      rateInputWrap.className = "rate-input-wrap";
+      const rateInput = document.createElement("input");
+      rateInput.type = "number";
+      rateInput.min = "0";
+      rateInput.max = "100";
+      rateInput.step = "0.5";
+      rateInput.className = "rate-input";
+      rateInput.value = getItemWeight(item);
+      rateInput.addEventListener("change", () => {
+        const val = parseFloat(rateInput.value);
+        updateItemRate(item.id, Number.isNaN(val) ? 0 : val);
+      });
+      const pctUnit = document.createElement("span");
+      pctUnit.className = "pct-unit";
+      pctUnit.textContent = "%";
+
+      rateInputWrap.append(rateInput, pctUnit);
+      rateRow.append(rateLabelWrap, rateInputWrap);
+      card.appendChild(rateRow);
 
       if (item.isCandy) {
         const candyRow = document.createElement("div");
@@ -632,6 +715,30 @@
     const target = session.items.find((it) => it.id === itemId);
     if (!target) return;
     target.qty = Math.max(0, newQty);
+    saveState();
+    refreshAllUI();
+  }
+
+  function updateItemRate(itemId, newRate) {
+    const session = getActiveSession();
+    const target = session.items.find((it) => it.id === itemId);
+    if (!target) return;
+    target.rate = Math.max(0, Math.round(newRate * 10) / 10);
+    saveState();
+    refreshAllUI();
+  }
+
+  function rebalanceRatesByQty() {
+    const session = getActiveSession();
+    const weights = session.items.map((it) =>
+      it.isCandy && session.candyUnlimited ? Math.max(1, it.qty) : Math.max(0, it.qty)
+    );
+    const total = weights.reduce((s, w) => s + w, 0);
+    if (total <= 0) return;
+
+    session.items.forEach((it, idx) => {
+      it.rate = Math.round((weights[idx] / total) * 1000) / 10;
+    });
     saveState();
     refreshAllUI();
   }
@@ -850,6 +957,7 @@
 
   undoBtn.addEventListener("click", undoLastSpin);
   exportCsvBtn.addEventListener("click", exportHistoryCsv);
+  rebalanceRatesBtn.addEventListener("click", rebalanceRatesByQty);
 
   resetBtn.addEventListener("click", () => {
     confirmModal.classList.remove("hidden");
