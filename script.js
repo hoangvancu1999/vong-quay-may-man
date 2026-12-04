@@ -2,6 +2,12 @@
   "use strict";
 
   const STORAGE_KEY = "vong_quay_may_man_state_v4";
+  const AUTH_SESSION_KEY = "vong_quay_btc_unlocked_v1";
+  const BTC_PASSCODE = "cu123456789";
+  const RTDB_CANDIDATES = [
+    "https://vong-quay-may-man-hvc26-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "https://vong-quay-may-man-hvc26-default-rtdb.firebaseio.com"
+  ];
 
   const PRIZE_META = [
     { id: "moc-khoa", name: "Móc khoá", icon: "🔑", color: "#ef4444" },
@@ -117,13 +123,120 @@
   }
 
   let state = loadState();
+  let activeRtdbBaseUrl = null;
+  let cloudEventSource = null;
+  let cloudSyncTimeout = null;
 
-  function saveState() {
+  function setSyncStatus(text) {
+    if (syncStatusText) {
+      syncStatusText.textContent = text;
+    }
+  }
+
+  function pushStateToCloud() {
+    if (!activeRtdbBaseUrl) return;
+    if (cloudSyncTimeout) clearTimeout(cloudSyncTimeout);
+    cloudSyncTimeout = setTimeout(() => {
+      const payload = {
+        ...state,
+        _updatedAt: Date.now()
+      };
+      fetch(`${activeRtdbBaseUrl}/vong_quay_state.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      })
+        .then((res) => {
+          if (res.ok) {
+            setSyncStatus("🟢 Đã đồng bộ nhiều máy (Cloud Realtime)");
+          }
+        })
+        .catch(() => {
+          setSyncStatus("🟡 Đang dùng bộ nhớ máy (Mất mạng / Offline)");
+        });
+    }, 120);
+  }
+
+  function saveState(skipCloud = false) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       // Ignore storage quota errors gracefully
     }
+    if (!skipCloud) {
+      pushStateToCloud();
+    }
+  }
+
+  function applyRemoteState(remoteData) {
+    if (!remoteData || !remoteData.sessions || !remoteData.sessions.morning || !remoteData.sessions.afternoon) {
+      return;
+    }
+    state = {
+      activeSession: remoteData.activeSession || "morning",
+      hideOutOfStock: Boolean(remoteData.hideOutOfStock),
+      sessions: remoteData.sessions,
+      history: Array.isArray(remoteData.history) ? remoteData.history : [],
+      lastSpin: remoteData.lastSpin || null
+    };
+    saveState(true);
+    if (!isSpinning) {
+      refreshAllUI();
+    }
+  }
+
+  function startCloudListener(baseUrl) {
+    if (cloudEventSource) {
+      cloudEventSource.close();
+    }
+    try {
+      cloudEventSource = new EventSource(`${baseUrl}/vong_quay_state.json`);
+      cloudEventSource.addEventListener("put", (e) => {
+        try {
+          const parsed = JSON.parse(e.data);
+          if (parsed && parsed.data) {
+            applyRemoteState(parsed.data);
+          }
+        } catch {
+          // Ignore malformed SSE event
+        }
+      });
+      cloudEventSource.onerror = () => {
+        setSyncStatus("🟡 Đang kết nối lại đồng bộ...");
+      };
+      cloudEventSource.onopen = () => {
+        setSyncStatus("🟢 Đã đồng bộ nhiều máy (Cloud Realtime)");
+      };
+    } catch {
+      // Fallback if EventSource not supported
+    }
+  }
+
+  async function initCloudSync() {
+    for (const baseUrl of RTDB_CANDIDATES) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2500);
+      try {
+        const res = await fetch(`${baseUrl}/vong_quay_state.json`, {
+          signal: controller.signal
+        });
+        clearTimeout(timer);
+        if (!res.ok) continue;
+        const data = await res.json();
+        activeRtdbBaseUrl = baseUrl;
+        if (data && data.sessions) {
+          applyRemoteState(data);
+        } else {
+          pushStateToCloud();
+        }
+        setSyncStatus("🟢 Đã đồng bộ nhiều máy (Cloud Realtime)");
+        startCloudListener(baseUrl);
+        return;
+      } catch {
+        clearTimeout(timer);
+      }
+    }
+    setSyncStatus("🟡 Chế độ lưu cục bộ (chưa bật Firebase Database / Offline)");
   }
 
   // DOM References
@@ -150,6 +263,14 @@
   const openSettingsBtn = document.getElementById("openSettingsBtn");
   const settingsModal = document.getElementById("settingsModal");
   const closeSettingsBtn = document.getElementById("closeSettingsBtn");
+  const lockBtcBtn = document.getElementById("lockBtcBtn");
+  const syncStatusText = document.getElementById("syncStatusText");
+  const authModal = document.getElementById("authModal");
+  const authForm = document.getElementById("authForm");
+  const authPasswordInput = document.getElementById("authPasswordInput");
+  const toggleAuthVisBtn = document.getElementById("toggleAuthVisBtn");
+  const authErrorMsg = document.getElementById("authErrorMsg");
+  const cancelAuthBtn = document.getElementById("cancelAuthBtn");
   const switchMorningBtn = document.getElementById("switchMorningBtn");
   const switchAfternoonBtn = document.getElementById("switchAfternoonBtn");
   const undoBtn = document.getElementById("undoBtn");
@@ -1285,10 +1406,69 @@
     }
   });
 
-  openSettingsBtn.addEventListener("click", () => {
+  function isBtcUnlocked() {
+    try {
+      return sessionStorage.getItem(AUTH_SESSION_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function openBtcPanel() {
     renderInventoryList();
     renderHistoryTable();
     settingsModal.classList.remove("hidden");
+  }
+
+  openSettingsBtn.addEventListener("click", () => {
+    if (isBtcUnlocked()) {
+      openBtcPanel();
+    } else {
+      authPasswordInput.value = "";
+      authPasswordInput.type = "password";
+      authErrorMsg.classList.add("hidden");
+      authModal.classList.remove("hidden");
+      setTimeout(() => authPasswordInput.focus(), 50);
+    }
+  });
+
+  authForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (authPasswordInput.value === BTC_PASSCODE) {
+      try {
+        sessionStorage.setItem(AUTH_SESSION_KEY, "1");
+      } catch {
+        // Ignore
+      }
+      authModal.classList.add("hidden");
+      openBtcPanel();
+    } else {
+      authErrorMsg.classList.remove("hidden");
+      authPasswordInput.select();
+    }
+  });
+
+  toggleAuthVisBtn.addEventListener("click", () => {
+    authPasswordInput.type = authPasswordInput.type === "password" ? "text" : "password";
+  });
+
+  cancelAuthBtn.addEventListener("click", () => {
+    authModal.classList.add("hidden");
+  });
+
+  authModal.addEventListener("click", (e) => {
+    if (e.target === authModal) {
+      authModal.classList.add("hidden");
+    }
+  });
+
+  lockBtcBtn.addEventListener("click", () => {
+    try {
+      sessionStorage.removeItem(AUTH_SESSION_KEY);
+    } catch {
+      // Ignore
+    }
+    settingsModal.classList.add("hidden");
   });
 
   closeSettingsBtn.addEventListener("click", () => {
@@ -1362,6 +1542,8 @@
     if (e.code === "Escape") {
       if (!confirmModal.classList.contains("hidden")) {
         confirmModal.classList.add("hidden");
+      } else if (!authModal.classList.contains("hidden")) {
+        authModal.classList.add("hidden");
       } else if (!winModal.classList.contains("hidden")) {
         winModal.classList.add("hidden");
       } else if (!settingsModal.classList.contains("hidden")) {
@@ -1376,7 +1558,11 @@
         winModal.classList.add("hidden");
         return;
       }
-      if (settingsModal.classList.contains("hidden") && confirmModal.classList.contains("hidden")) {
+      if (
+        authModal.classList.contains("hidden") &&
+        settingsModal.classList.contains("hidden") &&
+        confirmModal.classList.contains("hidden")
+      ) {
         startSpin();
       }
     }
@@ -1387,8 +1573,9 @@
     resizeConfettiCanvas();
   });
 
-  // Initial Render
+  // Initial Render & Cloud Sync
   resizeWheelCanvas();
   resizeConfettiCanvas();
   refreshAllUI();
+  initCloudSync();
 })();

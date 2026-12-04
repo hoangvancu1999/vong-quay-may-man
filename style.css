@@ -1010,6 +1010,62 @@ body {
   gap: 0.6rem;
 }
 
+.btc-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.lock-btn {
+  width: auto;
+  padding: 0 0.75rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+#authModal {
+  z-index: 65;
+}
+
+.auth-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.65rem;
+}
+
+.auth-input {
+  flex: 1;
+  height: 40px;
+  padding: 0 0.85rem;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.auth-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.auth-eye-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #f1f5f9;
+  cursor: pointer;
+  font-size: 1rem;
+}
+
+.auth-error {
+  color: var(--danger) !important;
+  font-weight: 700;
+  font-size: 0.88rem !important;
+  margin-bottom: 0.9rem !important;
+}
+
 @media (max-width: 600px) {
   .wheel-frame {
     width: min(92vw, 420px);
