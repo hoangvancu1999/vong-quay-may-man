@@ -3,7 +3,6 @@
 
   const STORAGE_KEY = "vong_quay_may_man_state_v4";
   const SITE_UNLOCK_KEY = "vong_quay_site_unlocked_v1";
-  const AUTH_SESSION_KEY = "vong_quay_btc_unlocked_v1";
   const BTC_PASSCODE = "cu123456789";
   const RTDB_CANDIDATES = [
     "https://vong-quay-may-man-hvc26-default-rtdb.asia-southeast1.firebasedatabase.app",
@@ -264,19 +263,12 @@
   const openSettingsBtn = document.getElementById("openSettingsBtn");
   const settingsModal = document.getElementById("settingsModal");
   const closeSettingsBtn = document.getElementById("closeSettingsBtn");
-  const lockBtcBtn = document.getElementById("lockBtcBtn");
   const syncStatusText = document.getElementById("syncStatusText");
-  const authModal = document.getElementById("authModal");
   const siteLockOverlay = document.getElementById("siteLockOverlay");
   const siteLockForm = document.getElementById("siteLockForm");
   const siteLockInput = document.getElementById("siteLockInput");
   const toggleSiteLockVisBtn = document.getElementById("toggleSiteLockVisBtn");
   const siteLockError = document.getElementById("siteLockError");
-  const authForm = document.getElementById("authForm");
-  const authPasswordInput = document.getElementById("authPasswordInput");
-  const toggleAuthVisBtn = document.getElementById("toggleAuthVisBtn");
-  const authErrorMsg = document.getElementById("authErrorMsg");
-  const cancelAuthBtn = document.getElementById("cancelAuthBtn");
   const switchMorningBtn = document.getElementById("switchMorningBtn");
   const switchAfternoonBtn = document.getElementById("switchAfternoonBtn");
   const undoBtn = document.getElementById("undoBtn");
@@ -1451,70 +1443,13 @@
     siteLockInput.type = siteLockInput.type === "password" ? "text" : "password";
   });
 
-  function isBtcUnlocked() {
-    try {
-      return sessionStorage.getItem(AUTH_SESSION_KEY) === "1";
-    } catch {
-      return false;
-    }
-  }
-
   function openBtcPanel() {
     renderInventoryList();
     renderHistoryTable();
     settingsModal.classList.remove("hidden");
   }
 
-  openSettingsBtn.addEventListener("click", () => {
-    if (isBtcUnlocked()) {
-      openBtcPanel();
-    } else {
-      authPasswordInput.value = "";
-      authPasswordInput.type = "password";
-      authErrorMsg.classList.add("hidden");
-      authModal.classList.remove("hidden");
-      setTimeout(() => authPasswordInput.focus(), 50);
-    }
-  });
-
-  authForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (authPasswordInput.value === BTC_PASSCODE) {
-      try {
-        sessionStorage.setItem(AUTH_SESSION_KEY, "1");
-      } catch {
-        // Ignore
-      }
-      authModal.classList.add("hidden");
-      openBtcPanel();
-    } else {
-      authErrorMsg.classList.remove("hidden");
-      authPasswordInput.select();
-    }
-  });
-
-  toggleAuthVisBtn.addEventListener("click", () => {
-    authPasswordInput.type = authPasswordInput.type === "password" ? "text" : "password";
-  });
-
-  cancelAuthBtn.addEventListener("click", () => {
-    authModal.classList.add("hidden");
-  });
-
-  authModal.addEventListener("click", (e) => {
-    if (e.target === authModal) {
-      authModal.classList.add("hidden");
-    }
-  });
-
-  lockBtcBtn.addEventListener("click", () => {
-    try {
-      sessionStorage.removeItem(AUTH_SESSION_KEY);
-    } catch {
-      // Ignore
-    }
-    settingsModal.classList.add("hidden");
-  });
+  openSettingsBtn.addEventListener("click", openBtcPanel);
 
   closeSettingsBtn.addEventListener("click", () => {
     settingsModal.classList.add("hidden");
@@ -1587,8 +1522,6 @@
     if (e.code === "Escape") {
       if (!confirmModal.classList.contains("hidden")) {
         confirmModal.classList.add("hidden");
-      } else if (!authModal.classList.contains("hidden")) {
-        authModal.classList.add("hidden");
       } else if (!winModal.classList.contains("hidden")) {
         winModal.classList.add("hidden");
       } else if (!settingsModal.classList.contains("hidden")) {
@@ -1605,7 +1538,6 @@
       }
       if (
         siteLockOverlay.classList.contains("hidden") &&
-        authModal.classList.contains("hidden") &&
         settingsModal.classList.contains("hidden") &&
         confirmModal.classList.contains("hidden")
       ) {
