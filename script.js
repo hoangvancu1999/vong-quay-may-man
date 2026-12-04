@@ -2,6 +2,7 @@
   "use strict";
 
   const STORAGE_KEY = "vong_quay_may_man_state_v4";
+  const SITE_UNLOCK_KEY = "vong_quay_site_unlocked_v1";
   const AUTH_SESSION_KEY = "vong_quay_btc_unlocked_v1";
   const BTC_PASSCODE = "cu123456789";
   const RTDB_CANDIDATES = [
@@ -266,6 +267,11 @@
   const lockBtcBtn = document.getElementById("lockBtcBtn");
   const syncStatusText = document.getElementById("syncStatusText");
   const authModal = document.getElementById("authModal");
+  const siteLockOverlay = document.getElementById("siteLockOverlay");
+  const siteLockForm = document.getElementById("siteLockForm");
+  const siteLockInput = document.getElementById("siteLockInput");
+  const toggleSiteLockVisBtn = document.getElementById("toggleSiteLockVisBtn");
+  const siteLockError = document.getElementById("siteLockError");
   const authForm = document.getElementById("authForm");
   const authPasswordInput = document.getElementById("authPasswordInput");
   const toggleAuthVisBtn = document.getElementById("toggleAuthVisBtn");
@@ -1406,6 +1412,45 @@
     }
   });
 
+  function isSiteUnlocked() {
+    try {
+      return sessionStorage.getItem(SITE_UNLOCK_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function initSiteGate() {
+    if (isSiteUnlocked()) {
+      siteLockOverlay.classList.add("hidden");
+    } else {
+      siteLockOverlay.classList.remove("hidden");
+      setTimeout(() => siteLockInput.focus(), 50);
+    }
+  }
+
+  siteLockForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (siteLockInput.value === BTC_PASSCODE) {
+      try {
+        sessionStorage.setItem(SITE_UNLOCK_KEY, "1");
+      } catch {
+        // Ignore
+      }
+      siteLockError.classList.add("hidden");
+      siteLockOverlay.classList.add("hidden");
+      resizeWheelCanvas();
+      resizeConfettiCanvas();
+    } else {
+      siteLockError.classList.remove("hidden");
+      siteLockInput.select();
+    }
+  });
+
+  toggleSiteLockVisBtn.addEventListener("click", () => {
+    siteLockInput.type = siteLockInput.type === "password" ? "text" : "password";
+  });
+
   function isBtcUnlocked() {
     try {
       return sessionStorage.getItem(AUTH_SESSION_KEY) === "1";
@@ -1559,6 +1604,7 @@
         return;
       }
       if (
+        siteLockOverlay.classList.contains("hidden") &&
         authModal.classList.contains("hidden") &&
         settingsModal.classList.contains("hidden") &&
         confirmModal.classList.contains("hidden")
@@ -1574,6 +1620,7 @@
   });
 
   // Initial Render & Cloud Sync
+  initSiteGate();
   resizeWheelCanvas();
   resizeConfettiCanvas();
   refreshAllUI();

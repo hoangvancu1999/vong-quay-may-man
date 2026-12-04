@@ -4,9 +4,31 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Vòng Quay May Mắn - Đại học Nguyễn Tất Thành (NTTU)</title>
-  <link rel="stylesheet" href="style.css?v=20261204-7" />
+  <link rel="icon" type="image/jpeg" href="nttu-logo.jpg" />
+  <link rel="stylesheet" href="style.css?v=20261204-8" />
 </head>
 <body>
+  <!-- Site Entry Security Gate -->
+  <div id="siteLockOverlay" class="site-lock-overlay" role="dialog" aria-modal="true" aria-labelledby="siteLockTitle">
+    <form id="siteLockForm" class="site-lock-card">
+      <img src="nttu-logo.jpg?v=20261204-8" alt="Logo Đại học Nguyễn Tất Thành" class="site-lock-logo" />
+      <h2 id="siteLockTitle">TRƯỜNG ĐẠI HỌC NGUYỄN TẤT THÀNH</h2>
+      <p class="site-lock-sub">Vui lòng nhập mã bảo mật để vào Vòng Quay May Mắn</p>
+      <div class="auth-input-wrap">
+        <input
+          type="password"
+          id="siteLockInput"
+          class="auth-input"
+          placeholder="Nhập mã bảo mật..."
+          autocomplete="off"
+          required
+        />
+        <button type="button" id="toggleSiteLockVisBtn" class="auth-eye-btn" title="Hiện/Ẩn mật khẩu">👁️</button>
+      </div>
+      <p id="siteLockError" class="auth-error hidden">Mã bảo mật không đúng. Vui lòng thử lại!</p>
+      <button type="submit" class="site-lock-btn">Vào vòng quay</button>
+    </form>
+  </div>
   <!-- Confetti Canvas Overlay -->
   <canvas id="confettiCanvas" class="confetti-canvas" aria-hidden="true"></canvas>
 
@@ -25,17 +47,11 @@
   <main class="stage">
     <header class="event-header">
       <div class="nttu-brand-bar">
-        <svg class="nttu-crest" viewBox="0 0 100 112" width="54" height="60" aria-hidden="true">
-          <path d="M10 10 H90 V58 C90 84 50 104 50 104 C50 104 10 84 10 58 Z" fill="#003b95" stroke="#f5b800" stroke-width="5" />
-          <path d="M50 18 C55 24 58 31 54 38 C59 35 61 30 60 26 C66 32 65 42 56 47 C52 49 48 49 44 47 C37 42 38 30 47 23 C46 27 47 30 50 32 C49 27 49 22 50 18 Z" fill="#e11d2e" />
-          <circle cx="30" cy="24" r="2.3" fill="#f5b800" />
-          <circle cx="40" cy="18" r="2.3" fill="#f5b800" />
-          <circle cx="60" cy="18" r="2.3" fill="#f5b800" />
-          <circle cx="70" cy="24" r="2.3" fill="#f5b800" />
-          <text x="50" y="70" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, sans-serif" font-weight="900" font-size="22" letter-spacing="1">NTT</text>
-          <path d="M18 76 Q50 86 82 76 L80 86 Q50 96 20 86 Z" fill="#d4a017" />
-          <text x="50" y="85" text-anchor="middle" fill="#00225d" font-family="Segoe UI, sans-serif" font-weight="800" font-size="7.5" letter-spacing="0.6">UNIVERSITY</text>
-        </svg>
+        <img
+          src="nttu-logo.jpg?v=20261204-8"
+          alt="Logo Đại học Nguyễn Tất Thành"
+          class="nttu-logo-img"
+        />
         <div class="nttu-brand-text">
           <span class="nttu-uni-name">TRƯỜNG ĐẠI HỌC NGUYỄN TẤT THÀNH</span>
           <span class="nttu-uni-sub">NTTU • Thực học – Thực hành – Thực danh – Thực nghiệp</span>
@@ -265,6 +281,6 @@
     </form>
   </div>
 
-  <script src="script.js?v=20261204-7"></script>
+  <script src="script.js?v=20261204-8"></script>
 </body>
 </html>
