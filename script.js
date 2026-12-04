@@ -1,0 +1,811 @@
+(() => {
+  "use strict";
+
+  const STORAGE_KEY = "vong_quay_may_man_state_v1";
+
+  const PRIZE_META = [
+    { id: "moc-khoa", name: "Móc khoá", icon: "🔑", color: "#ef4444" },
+    { id: "tep", name: "Tệp", icon: "📁", color: "#f97316" },
+    { id: "gom", name: "Gôm", icon: "🧽", color: "#f59e0b" },
+    { id: "but-muc", name: "Bút mực", icon: "🖋️", color: "#10b981" },
+    { id: "but-chi", name: "Bút chì", icon: "✏️", color: "#06b6d4" },
+    { id: "thuoc", name: "Thước", icon: "📏", color: "#3b82f6" },
+    { id: "hop-mau", name: "Hộp màu", icon: "🎨", color: "#6366f1" },
+    { id: "gau-bong", name: "Gấu bông", icon: "🧸", color: "#ec4899" },
+    { id: "sen-da", name: "Sen đá", icon: "🪴", color: "#22c55e" },
+    { id: "tui", name: "Túi", icon: "👜", color: "#8b5cf6" },
+    { id: "keo", name: "Kẹo", icon: "🍬", color: "#e11d48", isCandy: true }
+  ];
+
+  const DEFAULT_QUANTITIES = {
+    morning: {
+      "moc-khoa": 7,
+      tep: 15,
+      gom: 5,
+      "but-muc": 15,
+      "but-chi": 10,
+      thuoc: 8,
+      "hop-mau": 6,
+      "gau-bong": 2,
+      "sen-da": 30,
+      tui: 9,
+      keo: 50
+    },
+    afternoon: {
+      "moc-khoa": 7,
+      tep: 15,
+      gom: 5,
+      "but-muc": 15,
+      "but-chi": 10,
+      thuoc: 7,
+      "hop-mau": 6,
+      "gau-bong": 2,
+      "sen-da": 30,
+      tui: 8,
+      keo: 50
+    }
+  };
+
+  function buildDefaultSession(sessionKey) {
+    const qtyMap = DEFAULT_QUANTITIES[sessionKey];
+    return {
+      candyUnlimited: false,
+      items: PRIZE_META.map((meta) => ({
+        ...meta,
+        qty: qtyMap[meta.id]
+      }))
+    };
+  }
+
+  function createDefaultState() {
+    return {
+      activeSession: "morning",
+      hideOutOfStock: false,
+      sessions: {
+        morning: buildDefaultSession("morning"),
+        afternoon: buildDefaultSession("afternoon")
+      },
+      history: [],
+      lastSpin: null
+    };
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return createDefaultState();
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.sessions || !parsed.sessions.morning || !parsed.sessions.afternoon) {
+        return createDefaultState();
+      }
+      return parsed;
+    } catch {
+      return createDefaultState();
+    }
+  }
+
+  let state = loadState();
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore storage quota errors gracefully
+    }
+  }
+
+  // DOM References
+  const wheelCanvas = document.getElementById("wheelCanvas");
+  const wheelCtx = wheelCanvas.getContext("2d");
+  const confettiCanvas = document.getElementById("confettiCanvas");
+  const confettiCtx = confettiCanvas.getContext("2d");
+  const pointerEl = document.querySelector(".pointer");
+
+  const sessionBadge = document.getElementById("sessionBadge");
+  const sessionBadgeText = document.getElementById("sessionBadgeText");
+  const spinBtn = document.getElementById("spinBtn");
+  const centerSpinBtn = document.getElementById("centerSpinBtn");
+  const emptyNotice = document.getElementById("emptyNotice");
+
+  const winModal = document.getElementById("winModal");
+  const winPrizeIcon = document.getElementById("winPrizeIcon");
+  const winPrizeName = document.getElementById("winPrizeName");
+  const closeWinBtn = document.getElementById("closeWinBtn");
+
+  const openSettingsBtn = document.getElementById("openSettingsBtn");
+  const settingsModal = document.getElementById("settingsModal");
+  const closeSettingsBtn = document.getElementById("closeSettingsBtn");
+  const switchMorningBtn = document.getElementById("switchMorningBtn");
+  const switchAfternoonBtn = document.getElementById("switchAfternoonBtn");
+  const undoBtn = document.getElementById("undoBtn");
+  const resetBtn = document.getElementById("resetBtn");
+  const hideOutOfStockToggle = document.getElementById("hideOutOfStockToggle");
+  const hideOutOfStockLabel = document.getElementById("hideOutOfStockLabel");
+  const summarySessionName = document.getElementById("summarySessionName");
+  const totalRemainingCount = document.getElementById("totalRemainingCount");
+  const inventoryList = document.getElementById("inventoryList");
+  const historyCount = document.getElementById("historyCount");
+  const historyTableBody = document.getElementById("historyTableBody");
+  const exportCsvBtn = document.getElementById("exportCsvBtn");
+
+  const confirmModal = document.getElementById("confirmModal");
+  const cancelConfirmBtn = document.getElementById("cancelConfirmBtn");
+  const acceptConfirmBtn = document.getElementById("acceptConfirmBtn");
+
+  // Wheel Runtime State
+  let currentRotation = 0;
+  let isSpinning = false;
+  let audioCtx = null;
+
+  function getAudioContext() {
+    if (!audioCtx) {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (AudioContextClass) {
+        audioCtx = new AudioContextClass();
+      }
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playTickSound() {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(920, now);
+    osc.frequency.exponentialRampToValueAtTime(280, now + 0.03);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.04);
+  }
+
+  function playWinFanfare() {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    const start = ctx.currentTime;
+    notes.forEach((freq, idx) => {
+      const t = start + idx * 0.1;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.22, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.45);
+    });
+  }
+
+  // Confetti System
+  let confettiParticles = [];
+  let confettiAnimId = null;
+
+  function resizeConfettiCanvas() {
+    confettiCanvas.width = window.innerWidth;
+    confettiCanvas.height = window.innerHeight;
+  }
+
+  function launchConfetti() {
+    resizeConfettiCanvas();
+    const colors = ["#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#ec4899", "#8b5cf6", "#fde047"];
+    confettiParticles = Array.from({ length: 140 }, () => ({
+      x: Math.random() * confettiCanvas.width,
+      y: -20 - Math.random() * 140,
+      w: 7 + Math.random() * 7,
+      h: 5 + Math.random() * 6,
+      vx: (Math.random() - 0.5) * 6,
+      vy: 2.5 + Math.random() * 5,
+      rot: Math.random() * Math.PI * 2,
+      vRot: (Math.random() - 0.5) * 0.22,
+      color: colors[Math.floor(Math.random() * colors.length)]
+    }));
+
+    if (confettiAnimId) cancelAnimationFrame(confettiAnimId);
+    const step = () => {
+      confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+      confettiParticles.forEach((p) => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.08;
+        p.vx *= 0.99;
+        p.rot += p.vRot;
+
+        confettiCtx.save();
+        confettiCtx.translate(p.x, p.y);
+        confettiCtx.rotate(p.rot);
+        confettiCtx.fillStyle = p.color;
+        confettiCtx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        confettiCtx.restore();
+      });
+
+      confettiParticles = confettiParticles.filter((p) => p.y < confettiCanvas.height + 30);
+      if (confettiParticles.length > 0) {
+        confettiAnimId = requestAnimationFrame(step);
+      } else {
+        confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+        confettiAnimId = null;
+      }
+    };
+    confettiAnimId = requestAnimationFrame(step);
+  }
+
+  // Helpers
+  function getActiveSession() {
+    return state.sessions[state.activeSession];
+  }
+
+  function isItemAvailable(item, session = getActiveSession()) {
+    return item.qty > 0 || (Boolean(item.isCandy) && Boolean(session.candyUnlimited));
+  }
+
+  function getVisibleItems() {
+    const session = getActiveSession();
+    if (state.hideOutOfStock) {
+      return session.items.filter((item) => isItemAvailable(item, session));
+    }
+    return session.items;
+  }
+
+  function getEligibleItems() {
+    const session = getActiveSession();
+    return session.items.filter((item) => isItemAvailable(item, session));
+  }
+
+  function normalizeAngle(angle) {
+    const twoPi = Math.PI * 2;
+    return ((angle % twoPi) + twoPi) % twoPi;
+  }
+
+  function pickWeightedWinner(eligibleItems, session) {
+    const weights = eligibleItems.map((item) =>
+      item.isCandy && session.candyUnlimited ? Math.max(1, item.qty) : item.qty
+    );
+    const totalWeight = weights.reduce((sum, w) => sum + w, 0);
+    let r = Math.random() * totalWeight;
+    for (let i = 0; i < eligibleItems.length; i++) {
+      r -= weights[i];
+      if (r <= 0) {
+        return eligibleItems[i];
+      }
+    }
+    return eligibleItems[eligibleItems.length - 1];
+  }
+
+  // Canvas Rendering
+  function resizeWheelCanvas() {
+    const frame = wheelCanvas.parentElement;
+    const size = frame.clientWidth;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    wheelCanvas.width = size * dpr;
+    wheelCanvas.height = size * dpr;
+    wheelCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawWheel();
+  }
+
+  function drawWheel() {
+    const frame = wheelCanvas.parentElement;
+    const size = frame.clientWidth;
+    if (!size) return;
+
+    const cx = size / 2;
+    const cy = size / 2;
+    const outerRadius = size / 2 - 4;
+    const wheelRadius = outerRadius - 12;
+
+    wheelCtx.clearRect(0, 0, size, size);
+
+    // Outer metallic/golden rim
+    const rimGrad = wheelCtx.createLinearGradient(0, 0, size, size);
+    rimGrad.addColorStop(0, "#fbbf24");
+    rimGrad.addColorStop(0.5, "#f59e0b");
+    rimGrad.addColorStop(1, "#d97706");
+    wheelCtx.beginPath();
+    wheelCtx.arc(cx, cy, outerRadius, 0, Math.PI * 2);
+    wheelCtx.fillStyle = rimGrad;
+    wheelCtx.fill();
+
+    // Decorative rim bulbs
+    const bulbCount = 24;
+    for (let i = 0; i < bulbCount; i++) {
+      const a = (i * Math.PI * 2) / bulbCount;
+      const bx = cx + Math.cos(a) * (outerRadius - 6);
+      const by = cy + Math.sin(a) * (outerRadius - 6);
+      wheelCtx.beginPath();
+      wheelCtx.arc(bx, by, 3.2, 0, Math.PI * 2);
+      wheelCtx.fillStyle = i % 2 === 0 ? "#ffffff" : "#fef08a";
+      wheelCtx.fill();
+    }
+
+    const visibleItems = getVisibleItems();
+    const session = getActiveSession();
+
+    if (visibleItems.length === 0) {
+      wheelCtx.beginPath();
+      wheelCtx.arc(cx, cy, wheelRadius, 0, Math.PI * 2);
+      wheelCtx.fillStyle = "#e2e8f0";
+      wheelCtx.fill();
+      wheelCtx.fillStyle = "#475569";
+      wheelCtx.font = "700 18px sans-serif";
+      wheelCtx.textAlign = "center";
+      wheelCtx.textBaseline = "middle";
+      wheelCtx.fillText("Đã hết quà", cx, cy - 55);
+      return;
+    }
+
+    const sliceAngle = (Math.PI * 2) / visibleItems.length;
+
+    visibleItems.forEach((item, index) => {
+      const startAngle = currentRotation + index * sliceAngle;
+      const endAngle = startAngle + sliceAngle;
+      const available = isItemAvailable(item, session);
+
+      wheelCtx.save();
+      wheelCtx.beginPath();
+      wheelCtx.moveTo(cx, cy);
+      wheelCtx.arc(cx, cy, wheelRadius, startAngle, endAngle);
+      wheelCtx.closePath();
+
+      wheelCtx.fillStyle = available ? item.color : "#94a3b8";
+      wheelCtx.globalAlpha = available ? 1 : 0.48;
+      wheelCtx.fill();
+
+      wheelCtx.globalAlpha = 1;
+      wheelCtx.lineWidth = 2.5;
+      wheelCtx.strokeStyle = "#ffffff";
+      wheelCtx.stroke();
+
+      // Label text along radial bisector
+      const midAngle = startAngle + sliceAngle / 2;
+      wheelCtx.translate(cx, cy);
+      wheelCtx.rotate(midAngle);
+      wheelCtx.textAlign = "right";
+      wheelCtx.textBaseline = "middle";
+
+      const fontSize = Math.max(12, Math.min(20, Math.round(wheelRadius * 0.075)));
+      wheelCtx.font = `800 ${fontSize}px "Segoe UI", system-ui, sans-serif`;
+      wheelCtx.fillStyle = available ? "#ffffff" : "#e2e8f0";
+      wheelCtx.shadowColor = "rgba(0, 0, 0, 0.38)";
+      wheelCtx.shadowBlur = 4;
+      wheelCtx.shadowOffsetX = 0;
+      wheelCtx.shadowOffsetY = 1;
+
+      const labelText = `${item.icon} ${item.name}`;
+      wheelCtx.fillText(labelText, wheelRadius - 16, 0, wheelRadius * 0.62);
+      wheelCtx.restore();
+    });
+  }
+
+  // UI Sync
+  function updateMainHeaderAndControls() {
+    const isMorning = state.activeSession === "morning";
+    sessionBadgeText.textContent = isMorning ? "Ca Sáng" : "Ca Chiều";
+    sessionBadge.classList.toggle("afternoon", !isMorning);
+
+    const eligible = getEligibleItems();
+    const canSpin = eligible.length > 0 && !isSpinning;
+    spinBtn.disabled = !canSpin;
+    centerSpinBtn.disabled = !canSpin;
+    emptyNotice.classList.toggle("hidden", eligible.length > 0);
+  }
+
+  function renderInventoryList() {
+    const session = getActiveSession();
+    const isMorning = state.activeSession === "morning";
+
+    switchMorningBtn.classList.toggle("active", isMorning);
+    switchAfternoonBtn.classList.toggle("active", !isMorning);
+    summarySessionName.textContent = isMorning ? "Ca Sáng" : "Ca Chiều";
+
+    hideOutOfStockToggle.checked = state.hideOutOfStock;
+    hideOutOfStockLabel.textContent = state.hideOutOfStock
+      ? "Đang ẩn ô hết quà"
+      : "Đang hiện làm mờ";
+
+    undoBtn.disabled = !state.lastSpin || isSpinning;
+
+    let totalQty = 0;
+    let hasUnlimited = false;
+    session.items.forEach((item) => {
+      if (item.isCandy && session.candyUnlimited) {
+        hasUnlimited = true;
+      } else {
+        totalQty += item.qty;
+      }
+    });
+    totalRemainingCount.textContent = hasUnlimited ? `${totalQty} + Kẹo ∞` : `${totalQty}`;
+
+    inventoryList.innerHTML = "";
+    session.items.forEach((item) => {
+      const card = document.createElement("div");
+      const zeroClass = !isItemAvailable(item, session) ? "zero" : "";
+      card.className = `inv-item ${zeroClass}`;
+
+      const top = document.createElement("div");
+      top.className = "inv-top";
+
+      const nameWrap = document.createElement("div");
+      nameWrap.className = "inv-name-wrap";
+      const swatch = document.createElement("span");
+      swatch.className = "inv-swatch";
+      swatch.style.background = item.color;
+      const label = document.createElement("span");
+      label.textContent = `${item.icon} ${item.name}`;
+      nameWrap.append(swatch, label);
+
+      const controls = document.createElement("div");
+      controls.className = "inv-controls";
+
+      const minusBtn = document.createElement("button");
+      minusBtn.type = "button";
+      minusBtn.className = "qty-btn";
+      minusBtn.textContent = "−";
+      minusBtn.addEventListener("click", () => updateItemQty(item.id, item.qty - 1));
+
+      const qtyInput = document.createElement("input");
+      qtyInput.type = "number";
+      qtyInput.min = "0";
+      qtyInput.className = "qty-input";
+      qtyInput.value = item.qty;
+      qtyInput.addEventListener("change", () => {
+        const val = parseInt(qtyInput.value, 10);
+        updateItemQty(item.id, Number.isNaN(val) ? 0 : val);
+      });
+
+      const plusBtn = document.createElement("button");
+      plusBtn.type = "button";
+      plusBtn.className = "qty-btn";
+      plusBtn.textContent = "+";
+      plusBtn.addEventListener("click", () => updateItemQty(item.id, item.qty + 1));
+
+      controls.append(minusBtn, qtyInput, plusBtn);
+      top.append(nameWrap, controls);
+      card.appendChild(top);
+
+      if (item.isCandy) {
+        const candyRow = document.createElement("div");
+        candyRow.className = "candy-extra";
+
+        const candyText = document.createElement("span");
+        candyText.textContent = "Kẹo không giới hạn:";
+
+        const switchLabel = document.createElement("label");
+        switchLabel.className = "switch";
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = Boolean(session.candyUnlimited);
+        checkbox.addEventListener("change", () => {
+          session.candyUnlimited = checkbox.checked;
+          saveState();
+          refreshAllUI();
+        });
+        const slider = document.createElement("span");
+        slider.className = "slider";
+        const statusText = document.createElement("span");
+        statusText.className = "switch-label";
+        statusText.textContent = session.candyUnlimited ? "Bật (∞)" : "Tắt";
+
+        switchLabel.append(checkbox, slider, statusText);
+        candyRow.append(candyText, switchLabel);
+        card.appendChild(candyRow);
+      }
+
+      inventoryList.appendChild(card);
+    });
+  }
+
+  function renderHistoryTable() {
+    historyCount.textContent = state.history.length;
+    if (state.history.length === 0) {
+      historyTableBody.innerHTML =
+        '<tr><td colspan="4" class="history-empty">Chưa có lượt quay nào.</td></tr>';
+      return;
+    }
+
+    historyTableBody.innerHTML = "";
+    const recentFirst = [...state.history].reverse();
+    recentFirst.forEach((entry, idx) => {
+      const tr = document.createElement("tr");
+      const num = state.history.length - idx;
+      const cells = [
+        String(num),
+        entry.time,
+        entry.session === "morning" ? "Ca Sáng" : "Ca Chiều",
+        entry.itemName
+      ];
+      cells.forEach((text) => {
+        const td = document.createElement("td");
+        td.textContent = text;
+        tr.appendChild(td);
+      });
+      historyTableBody.appendChild(tr);
+    });
+  }
+
+  function refreshAllUI() {
+    updateMainHeaderAndControls();
+    drawWheel();
+    renderInventoryList();
+    renderHistoryTable();
+  }
+
+  function updateItemQty(itemId, newQty) {
+    const session = getActiveSession();
+    const target = session.items.find((it) => it.id === itemId);
+    if (!target) return;
+    target.qty = Math.max(0, newQty);
+    saveState();
+    refreshAllUI();
+  }
+
+  // Spin Execution
+  function startSpin() {
+    if (isSpinning) return;
+    const session = getActiveSession();
+    const eligible = getEligibleItems();
+    if (eligible.length === 0) return;
+
+    getAudioContext();
+    isSpinning = true;
+    updateMainHeaderAndControls();
+
+    const winner = pickWeightedWinner(eligible, session);
+    const visibleItems = getVisibleItems();
+    const winnerIndex = visibleItems.findIndex((it) => it.id === winner.id);
+    const sliceAngle = (Math.PI * 2) / visibleItems.length;
+
+    // Aim strictly inside the winning slice (random jitter within +/-22% of slice width)
+    const jitter = (Math.random() - 0.5) * sliceAngle * 0.44;
+    const desiredMod = normalizeAngle(-Math.PI / 2 - (winnerIndex + 0.5) * sliceAngle + jitter);
+    const currentMod = normalizeAngle(currentRotation);
+    const deltaMod = normalizeAngle(desiredMod - currentMod);
+    const extraSpins = 6 + Math.floor(Math.random() * 3); // 6 to 8 full spins
+
+    const startRotation = currentRotation;
+    const targetRotation = startRotation + extraSpins * Math.PI * 2 + deltaMod;
+    const duration = 4500;
+    const startTime = performance.now();
+
+    let lastSliceUnderPointer = Math.floor(
+      normalizeAngle(-Math.PI / 2 - startRotation) / sliceAngle
+    );
+
+    const animate = (now) => {
+      const elapsed = now - startTime;
+      const t = Math.min(1, elapsed / duration);
+      // Quartic ease-out for smooth deceleration
+      const eased = 1 - Math.pow(1 - t, 4);
+      currentRotation = startRotation + (targetRotation - startRotation) * eased;
+
+      const currentSlice = Math.floor(
+        normalizeAngle(-Math.PI / 2 - currentRotation) / sliceAngle
+      );
+      if (currentSlice !== lastSliceUnderPointer && t < 0.995) {
+        lastSliceUnderPointer = currentSlice;
+        playTickSound();
+        pointerEl.classList.remove("ticking");
+        void pointerEl.offsetWidth;
+        pointerEl.classList.add("ticking");
+      }
+
+      drawWheel();
+
+      if (t < 1) {
+        requestAnimationFrame(animate);
+      } else {
+        currentRotation = targetRotation;
+        finishSpin(winner);
+      }
+    };
+
+    requestAnimationFrame(animate);
+  }
+
+  function formatTimestamp(date) {
+    return date.toLocaleString("vi-VN", {
+      hour12: false,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit"
+    });
+  }
+
+  function finishSpin(winner) {
+    const sessionKey = state.activeSession;
+    const session = state.sessions[sessionKey];
+    const target = session.items.find((it) => it.id === winner.id);
+    const wasUnlimited = Boolean(target?.isCandy && session.candyUnlimited);
+
+    if (target && !wasUnlimited) {
+      target.qty = Math.max(0, target.qty - 1);
+    }
+
+    const historyEntry = {
+      id: Date.now(),
+      time: formatTimestamp(new Date()),
+      session: sessionKey,
+      itemId: winner.id,
+      itemName: winner.name,
+      wasUnlimited
+    };
+    state.history.push(historyEntry);
+    state.lastSpin = {
+      session: sessionKey,
+      itemId: winner.id,
+      wasUnlimited,
+      historyId: historyEntry.id
+    };
+
+    isSpinning = false;
+    saveState();
+    refreshAllUI();
+
+    winPrizeIcon.textContent = winner.icon;
+    winPrizeName.textContent = winner.name;
+    winModal.classList.remove("hidden");
+    playWinFanfare();
+    launchConfetti();
+  }
+
+  function undoLastSpin() {
+    if (!state.lastSpin || isSpinning) return;
+    const { session: sessionKey, itemId, wasUnlimited, historyId } = state.lastSpin;
+    const targetSession = state.sessions[sessionKey];
+    const item = targetSession?.items.find((it) => it.id === itemId);
+
+    if (item && !wasUnlimited) {
+      item.qty += 1;
+    }
+
+    state.history = state.history.filter((entry) => entry.id !== historyId);
+    state.lastSpin = null;
+    saveState();
+    refreshAllUI();
+  }
+
+  function exportHistoryCsv() {
+    const header = ["STT", "Thời gian", "Ca", "Món quà trúng"];
+    const rows = state.history.map((entry, idx) => [
+      idx + 1,
+      entry.time,
+      entry.session === "morning" ? "Ca Sáng" : "Ca Chiều",
+      entry.itemName
+    ]);
+
+    const csvLines = [header, ...rows].map((row) =>
+      row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")
+    );
+    const csvContent = "\uFEFF" + csvLines.join("\r\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    const stamp = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `lich-su-vong-quay-${stamp}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  // Event Listeners
+  spinBtn.addEventListener("click", startSpin);
+  centerSpinBtn.addEventListener("click", startSpin);
+
+  closeWinBtn.addEventListener("click", () => {
+    winModal.classList.add("hidden");
+  });
+
+  winModal.addEventListener("click", (e) => {
+    if (e.target === winModal) {
+      winModal.classList.add("hidden");
+    }
+  });
+
+  openSettingsBtn.addEventListener("click", () => {
+    renderInventoryList();
+    renderHistoryTable();
+    settingsModal.classList.remove("hidden");
+  });
+
+  closeSettingsBtn.addEventListener("click", () => {
+    settingsModal.classList.add("hidden");
+  });
+
+  settingsModal.addEventListener("click", (e) => {
+    if (e.target === settingsModal) {
+      settingsModal.classList.add("hidden");
+    }
+  });
+
+  switchMorningBtn.addEventListener("click", () => {
+    if (isSpinning) return;
+    state.activeSession = "morning";
+    saveState();
+    refreshAllUI();
+  });
+
+  switchAfternoonBtn.addEventListener("click", () => {
+    if (isSpinning) return;
+    state.activeSession = "afternoon";
+    saveState();
+    refreshAllUI();
+  });
+
+  hideOutOfStockToggle.addEventListener("change", () => {
+    state.hideOutOfStock = hideOutOfStockToggle.checked;
+    saveState();
+    refreshAllUI();
+  });
+
+  undoBtn.addEventListener("click", undoLastSpin);
+  exportCsvBtn.addEventListener("click", exportHistoryCsv);
+
+  resetBtn.addEventListener("click", () => {
+    confirmModal.classList.remove("hidden");
+  });
+
+  cancelConfirmBtn.addEventListener("click", () => {
+    confirmModal.classList.add("hidden");
+  });
+
+  acceptConfirmBtn.addEventListener("click", () => {
+    state = createDefaultState();
+    currentRotation = 0;
+    saveState();
+    refreshAllUI();
+    confirmModal.classList.add("hidden");
+  });
+
+  document.addEventListener("keydown", (e) => {
+    const tag = document.activeElement?.tagName;
+    const isTyping = tag === "INPUT" || tag === "TEXTAREA";
+
+    if (e.code === "Escape") {
+      if (!confirmModal.classList.contains("hidden")) {
+        confirmModal.classList.add("hidden");
+      } else if (!winModal.classList.contains("hidden")) {
+        winModal.classList.add("hidden");
+      } else if (!settingsModal.classList.contains("hidden")) {
+        settingsModal.classList.add("hidden");
+      }
+      return;
+    }
+
+    if (e.code === "Space" && !isTyping) {
+      e.preventDefault();
+      if (!winModal.classList.contains("hidden")) {
+        winModal.classList.add("hidden");
+        return;
+      }
+      if (settingsModal.classList.contains("hidden") && confirmModal.classList.contains("hidden")) {
+        startSpin();
+      }
+    }
+  });
+
+  window.addEventListener("resize", () => {
+    resizeWheelCanvas();
+    resizeConfettiCanvas();
+  });
+
+  // Initial Render
+  resizeWheelCanvas();
+  resizeConfettiCanvas();
+  refreshAllUI();
+})();
