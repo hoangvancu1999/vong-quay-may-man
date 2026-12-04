@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "vong_quay_may_man_state_v3";
+  const STORAGE_KEY = "vong_quay_may_man_state_v4";
 
   const PRIZE_META = [
     { id: "moc-khoa", name: "Móc khoá", icon: "🔑", color: "#ef4444" },
@@ -47,17 +47,17 @@
   };
 
   const DEFAULT_RATES = {
-    "moc-khoa": 3,
-    tep: 6.5,
-    gom: 1,
-    "but-muc": 6.5,
-    "but-chi": 4.5,
-    thuoc: 3.5,
-    "hop-mau": 2.5,
-    "gau-bong": 0.5,
-    "sen-da": 13,
-    tui: 4,
-    keo: 55
+    "moc-khoa": 3.3,
+    tep: 7.1,
+    gom: 2.4,
+    "but-muc": 7.1,
+    "but-chi": 4.7,
+    thuoc: 3.8,
+    "hop-mau": 2.8,
+    "gau-bong": 0.9,
+    "sen-da": 14.1,
+    tui: 3.8,
+    keo: 50
   };
 
   function buildDefaultBearSlots(sessionKey) {
@@ -832,7 +832,7 @@
       rateInput.type = "number";
       rateInput.min = "0";
       rateInput.max = "100";
-      rateInput.step = "0.5";
+      rateInput.step = "0.1";
       rateInput.className = "rate-input";
       rateInput.value = getItemWeight(item);
       rateInput.addEventListener("input", () => {
