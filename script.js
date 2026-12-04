@@ -145,6 +145,8 @@
   const totalRemainingCount = document.getElementById("totalRemainingCount");
   const totalRateBadge = document.getElementById("totalRateBadge");
   const rebalanceRatesBtn = document.getElementById("rebalanceRatesBtn");
+  const candyGroupRateInput = document.getElementById("candyGroupRateInput");
+  const giftsGroupRateInput = document.getElementById("giftsGroupRateInput");
   const inventoryList = document.getElementById("inventoryList");
   const historyCount = document.getElementById("historyCount");
   const historyTableBody = document.getElementById("historyTableBody");
@@ -509,6 +511,18 @@
     totalRateBadge.innerHTML = `Tổng tỉ lệ: <strong>${roundedTotalRate}%</strong>`;
     totalRateBadge.classList.toggle("warn", Math.abs(roundedTotalRate - 100) > 0.2);
 
+    const candyItem = session.items.find((it) => it.isCandy);
+    const candyRate = candyItem ? getItemWeight(candyItem) : 0;
+    const giftsRate = session.items
+      .filter((it) => !it.isCandy)
+      .reduce((sum, it) => sum + getItemWeight(it), 0);
+    if (document.activeElement !== candyGroupRateInput) {
+      candyGroupRateInput.value = Math.round(candyRate * 10) / 10;
+    }
+    if (document.activeElement !== giftsGroupRateInput) {
+      giftsGroupRateInput.value = Math.round(giftsRate * 10) / 10;
+    }
+
     const eligibleItems = getEligibleItems();
     const eligibleWeightSum = eligibleItems.reduce((sum, it) => sum + getItemWeight(it), 0);
 
@@ -589,6 +603,17 @@
       rateInput.step = "0.5";
       rateInput.className = "rate-input";
       rateInput.value = getItemWeight(item);
+      rateInput.addEventListener("input", () => {
+        const val = parseFloat(rateInput.value);
+        if (!Number.isNaN(val) && val >= 0) {
+          item.rate = Math.round(val * 10) / 10;
+          saveState();
+          const newTotal = session.items.reduce((s, it) => s + getItemWeight(it), 0);
+          const rounded = Math.round(newTotal * 10) / 10;
+          totalRateBadge.innerHTML = `Tổng tỉ lệ: <strong>${rounded}%</strong>`;
+          totalRateBadge.classList.toggle("warn", Math.abs(rounded - 100) > 0.2);
+        }
+      });
       rateInput.addEventListener("change", () => {
         const val = parseFloat(rateInput.value);
         updateItemRate(item.id, Number.isNaN(val) ? 0 : val);
@@ -739,6 +764,33 @@
     session.items.forEach((it, idx) => {
       it.rate = Math.round((weights[idx] / total) * 1000) / 10;
     });
+    saveState();
+    refreshAllUI();
+  }
+
+  function applyGroupRateSplit(candyPct) {
+    const session = getActiveSession();
+    const clampedCandy = Math.max(0, Math.min(100, Math.round(candyPct * 10) / 10));
+    const giftsTarget = Math.max(0, Math.round((100 - clampedCandy) * 10) / 10);
+
+    const candyItem = session.items.find((it) => it.isCandy);
+    if (candyItem) {
+      candyItem.rate = clampedCandy;
+    }
+
+    const nonCandy = session.items.filter((it) => !it.isCandy);
+    let baseWeights = nonCandy.map((it) => getItemWeight(it));
+    let baseSum = baseWeights.reduce((s, w) => s + w, 0);
+
+    if (baseSum <= 0) {
+      baseWeights = nonCandy.map((it) => Math.max(1, Number(it.qty) || 0));
+      baseSum = baseWeights.reduce((s, w) => s + w, 0);
+    }
+
+    nonCandy.forEach((it, idx) => {
+      it.rate = baseSum > 0 ? Math.round((baseWeights[idx] / baseSum) * giftsTarget * 10) / 10 : 0;
+    });
+
     saveState();
     refreshAllUI();
   }
@@ -958,6 +1010,20 @@
   undoBtn.addEventListener("click", undoLastSpin);
   exportCsvBtn.addEventListener("click", exportHistoryCsv);
   rebalanceRatesBtn.addEventListener("click", rebalanceRatesByQty);
+
+  candyGroupRateInput.addEventListener("change", () => {
+    const val = parseFloat(candyGroupRateInput.value);
+    if (!Number.isNaN(val)) {
+      applyGroupRateSplit(val);
+    }
+  });
+
+  giftsGroupRateInput.addEventListener("change", () => {
+    const val = parseFloat(giftsGroupRateInput.value);
+    if (!Number.isNaN(val)) {
+      applyGroupRateSplit(100 - val);
+    }
+  });
 
   resetBtn.addEventListener("click", () => {
     confirmModal.classList.remove("hidden");

@@ -643,6 +643,27 @@ body {
   color: #92400e;
 }
 
+.rate-splitter-card {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.splitter-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.splitter-field {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
 .inventory-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
