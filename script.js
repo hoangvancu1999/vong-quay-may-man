@@ -69,6 +69,8 @@
         "09:00": false,
         "11:00": false
       },
+      spinBag: [],
+      spinBagSignature: "",
       items: PRIZE_META.map((meta) => ({
         ...meta,
         qty: qtyMap[meta.id],
@@ -309,12 +311,81 @@
     return null;
   }
 
+  function gcd(a, b) {
+    let x = Math.abs(a);
+    let y = Math.abs(b);
+    while (y !== 0) {
+      const t = y;
+      y = x % y;
+      x = t;
+    }
+    return x || 1;
+  }
+
+  function shuffleArray(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  function buildExactSpinBag(session) {
+    const candyItem = session.items.find((it) => it.isCandy);
+    const candyRate = candyItem && isItemAvailable(candyItem, session) ? getItemWeight(candyItem) : 0;
+    const giftsRate = session.items
+      .filter((it) => !it.isCandy && isItemAvailable(it, session))
+      .reduce((sum, it) => sum + getItemWeight(it), 0);
+
+    const total = candyRate + giftsRate;
+    if (total <= 0) {
+      return { bag: [], signature: "0:0" };
+    }
+
+    // Scale to integer tenths-of-percent (1000 = 100.0%) so ratios like 90/10 become exact 9:1
+    const cUnits = Math.round((candyRate / total) * 1000);
+    const gUnits = Math.max(0, 1000 - cUnits);
+    const divisor = gcd(cUnits, gUnits);
+    const candyCount = cUnits / divisor;
+    const giftCount = gUnits / divisor;
+
+    const bag = [];
+    for (let i = 0; i < candyCount; i++) bag.push("candy");
+    for (let i = 0; i < giftCount; i++) bag.push("gift");
+    shuffleArray(bag);
+
+    return {
+      bag,
+      signature: `${cUnits}:${gUnits}`
+    };
+  }
+
+  function popNextSpinCategory(session) {
+    const candyItem = session.items.find((it) => it.isCandy);
+    const candyRate = candyItem && isItemAvailable(candyItem, session) ? getItemWeight(candyItem) : 0;
+    const giftsRate = session.items
+      .filter((it) => !it.isCandy && isItemAvailable(it, session))
+      .reduce((sum, it) => sum + getItemWeight(it), 0);
+    const total = candyRate + giftsRate;
+    const cUnits = total > 0 ? Math.round((candyRate / total) * 1000) : 0;
+    const gUnits = total > 0 ? Math.max(0, 1000 - cUnits) : 0;
+    const currentSig = `${cUnits}:${gUnits}`;
+
+    if (!Array.isArray(session.spinBag) || session.spinBag.length === 0 || session.spinBagSignature !== currentSig) {
+      const built = buildExactSpinBag(session);
+      session.spinBag = built.bag;
+      session.spinBagSignature = built.signature;
+    }
+
+    return session.spinBag.pop() || null;
+  }
+
   function pickWinnerForSpin(sessionKey, session, eligibleItems) {
     const bearSlot = getPendingBearSlot(sessionKey, session);
     if (bearSlot) {
       const bearItem = session.items.find((it) => it.id === "gau-bong");
       if (bearItem) {
-        return { winner: bearItem, bearSlot };
+        return { winner: bearItem, bearSlot, poppedCategory: null };
       }
     }
 
@@ -326,9 +397,27 @@
       }
     }
 
+    const candyEligible = pool.find((it) => it.isCandy);
+    const giftEligible = pool.filter((it) => !it.isCandy);
+
+    if (candyEligible && giftEligible.length > 0) {
+      const category = popNextSpinCategory(session);
+      if (category === "candy") {
+        return { winner: candyEligible, bearSlot: null, poppedCategory: "candy" };
+      }
+      if (category === "gift") {
+        return {
+          winner: pickWeightedWinner(giftEligible, session),
+          bearSlot: null,
+          poppedCategory: "gift"
+        };
+      }
+    }
+
     return {
       winner: pickWeightedWinner(pool, session),
-      bearSlot: null
+      bearSlot: null,
+      poppedCategory: null
     };
   }
 
@@ -806,7 +895,7 @@
     isSpinning = true;
     updateMainHeaderAndControls();
 
-    const { winner, bearSlot } = pickWinnerForSpin(state.activeSession, session, eligible);
+    const { winner, bearSlot, poppedCategory } = pickWinnerForSpin(state.activeSession, session, eligible);
     const visibleItems = getVisibleItems();
     const winnerIndex = visibleItems.findIndex((it) => it.id === winner.id);
     const sliceAngle = (Math.PI * 2) / visibleItems.length;
@@ -851,7 +940,7 @@
         requestAnimationFrame(animate);
       } else {
         currentRotation = targetRotation;
-        finishSpin(winner, bearSlot);
+        finishSpin(winner, bearSlot, poppedCategory);
       }
     };
 
@@ -870,7 +959,7 @@
     });
   }
 
-  function finishSpin(winner, bearSlot = null) {
+  function finishSpin(winner, bearSlot = null, poppedCategory = null) {
     const sessionKey = state.activeSession;
     const session = state.sessions[sessionKey];
     const target = session.items.find((it) => it.id === winner.id);
@@ -898,6 +987,7 @@
       itemId: winner.id,
       wasUnlimited,
       bearSlot,
+      poppedCategory,
       historyId: historyEntry.id
     };
 
@@ -914,7 +1004,7 @@
 
   function undoLastSpin() {
     if (!state.lastSpin || isSpinning) return;
-    const { session: sessionKey, itemId, wasUnlimited, bearSlot, historyId } = state.lastSpin;
+    const { session: sessionKey, itemId, wasUnlimited, bearSlot, poppedCategory, historyId } = state.lastSpin;
     const targetSession = state.sessions[sessionKey];
     const item = targetSession?.items.find((it) => it.id === itemId);
 
@@ -923,6 +1013,9 @@
     }
     if (bearSlot && targetSession?.bearSlots) {
       targetSession.bearSlots[bearSlot] = false;
+    }
+    if (poppedCategory && Array.isArray(targetSession?.spinBag)) {
+      targetSession.spinBag.push(poppedCategory);
     }
 
     state.history = state.history.filter((entry) => entry.id !== historyId);
