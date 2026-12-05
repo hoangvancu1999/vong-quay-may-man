@@ -20,6 +20,7 @@
     { id: "gau-bong", name: "Gấu bông", icon: "🧸", color: "#ec4899" },
     { id: "sen-da", name: "Sen đá", icon: "🪴", color: "#22c55e" },
     { id: "tui", name: "Túi", icon: "👜", color: "#8b5cf6" },
+    { id: "tap-vo", name: "Tập vở", icon: "📓", color: "#14b8a6" },
     { id: "keo", name: "Kẹo", icon: "🍬", color: "#e11d48", isCandy: true }
   ];
 
@@ -35,6 +36,7 @@
       "gau-bong": 2,
       "sen-da": 30,
       tui: 9,
+      "tap-vo": 10,
       keo: 150
     },
     afternoon: {
@@ -48,6 +50,7 @@
       "gau-bong": 2,
       "sen-da": 30,
       tui: 8,
+      "tap-vo": 10,
       keo: 150
     }
   };
@@ -61,8 +64,9 @@
     thuoc: 3.8,
     "hop-mau": 2.8,
     "gau-bong": 0.9,
-    "sen-da": 14.1,
+    "sen-da": 10.1,
     tui: 3.8,
+    "tap-vo": 4,
     keo: 50
   };
 
@@ -108,6 +112,31 @@
     };
   }
 
+  function syncPrizeMetaIntoState(targetState) {
+    ["morning", "afternoon"].forEach((sessionKey) => {
+      const session = targetState.sessions?.[sessionKey];
+      if (!session || !Array.isArray(session.items)) return;
+      const existingIds = new Set(session.items.map((it) => it.id));
+      const qtyMap = DEFAULT_QUANTITIES[sessionKey];
+      PRIZE_META.forEach((meta) => {
+        if (!existingIds.has(meta.id)) {
+          const newItem = {
+            ...meta,
+            qty: qtyMap[meta.id] ?? 0,
+            rate: DEFAULT_RATES[meta.id] ?? 0
+          };
+          const candyIdx = session.items.findIndex((it) => it.isCandy);
+          if (candyIdx >= 0) {
+            session.items.splice(candyIdx, 0, newItem);
+          } else {
+            session.items.push(newItem);
+          }
+        }
+      });
+    });
+    return targetState;
+  }
+
   function loadState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -116,7 +145,7 @@
       if (!parsed || !parsed.sessions || !parsed.sessions.morning || !parsed.sessions.afternoon) {
         return createDefaultState();
       }
-      return parsed;
+      return syncPrizeMetaIntoState(parsed);
     } catch {
       return createDefaultState();
     }
@@ -172,13 +201,13 @@
     if (!remoteData || !remoteData.sessions || !remoteData.sessions.morning || !remoteData.sessions.afternoon) {
       return;
     }
-    state = {
+    state = syncPrizeMetaIntoState({
       activeSession: remoteData.activeSession || "morning",
       hideOutOfStock: Boolean(remoteData.hideOutOfStock),
       sessions: remoteData.sessions,
       history: Array.isArray(remoteData.history) ? remoteData.history : [],
       lastSpin: remoteData.lastSpin || null
-    };
+    });
     saveState(true);
     if (!isSpinning) {
       refreshAllUI();
